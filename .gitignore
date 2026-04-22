@@ -1,0 +1,43 @@
+# Python virtual environment — do NOT upload (huge, ~500MB)
+satellite_ai/
+venv/
+env/
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Logs
+*.log
+backend_run.log
+
+# Frontend — node_modules handled by frontend/.gitignore
+# (already excluded there)
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Model artifacts (large binary files)
+model/*.pkl
+model/*.joblib
+results/
+
+# Data (raw large files — keep CSVs for training)
+data/raw/
+data/processed/
+data/labels/
