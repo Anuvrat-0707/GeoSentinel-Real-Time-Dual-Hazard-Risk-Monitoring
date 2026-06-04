@@ -34,10 +34,8 @@ export default function RiskTable({
   const [sortDir, setSortDir] = useState<SortDir>('desc');
 
   const filtered = useMemo(() => {
+    // Backend already filters by continent — just apply search and sort
     let list = countries;
-    if (continent !== 'All') {
-      list = list.filter((c) => c.continent === continent);
-    }
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter((c) => c.name.toLowerCase().includes(q));
@@ -50,7 +48,7 @@ export default function RiskTable({
         return av.localeCompare(bv) * dir;
       return ((av as number) - (bv as number)) * dir;
     });
-  }, [countries, continent, search, sortKey, sortDir]);
+  }, [countries, search, sortKey, sortDir]);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {

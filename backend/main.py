@@ -27,6 +27,7 @@ DATA_CACHE = {
     "wf_current_continent": "Asia",
     "wf_current_continent_cached": None,
     "wf_ndvi_enriched_for": None,  # tracks which continent has completed NDVI enrichment
+    "wf_scan_running": False,       # prevents duplicate background scans
 }
 
 def get_data_cache():
@@ -292,10 +293,6 @@ def get_wildfire_scan(continent: str = "Asia"):
 
 @app.get("/api/wildfire/countries")
 async def get_wildfire_countries(continent: str = "Asia", background_tasks: BackgroundTasks = None):
-    """
-    Returns immediately with LST-based scores (~15s).
-    NDVI enrichment runs in a daemon thread and updates cache for next request.
-    """
     import threading
 
     cache = get_data_cache()
@@ -312,33 +309,36 @@ async def get_wildfire_countries(continent: str = "Asia", background_tasks: Back
 
     cached_scores = DATA_CACHE.get("wf_country_scores")
     cached_continent = DATA_CACHE.get("wf_current_continent_cached")
+    scan_running = DATA_CACHE.get("wf_scan_running", False)
 
-    # Use cache only if it's for the same continent AND has been NDVI-enriched
-    # (i.e. at least some rows have a non-null ndvi, or we've already done one enrichment pass)
-    cache_valid = (
-        cached_scores is not None
-        and not cached_scores.empty
-        and cached_continent == continent
-        and DATA_CACHE.get("wf_ndvi_enriched_for") == continent
-    )
-
-    if cache_valid:
+    # Return cached data immediately if available for this continent
+    if cached_scores is not None and not cached_scores.empty and cached_continent == continent:
         df = cached_scores
     else:
-        # Phase 1: LST only — fast (~15s), returns immediately
-        df = wildfire_core.build_wildfire_lst_only(subset)
-        DATA_CACHE["wf_country_scores"] = df
-        # Mark continent as cached (LST-only) but NOT yet NDVI-enriched
-        DATA_CACHE["wf_current_continent_cached"] = continent
-        DATA_CACHE["wf_ndvi_enriched_for"] = None
+        # No cache — trigger background scan and return empty immediately
+        # Frontend will auto-refetch every 90s to pick up results
+        if not scan_running:
+            DATA_CACHE["wf_scan_running"] = True
 
-        # Phase 2: NDVI enrichment in daemon thread (non-blocking)
-        def _enrich_and_mark():
-            wildfire_core.enrich_with_ndvi(subset, continent, DATA_CACHE)
-            DATA_CACHE["wf_ndvi_enriched_for"] = continent
+            def _scan_and_cache():
+                try:
+                    df_new = wildfire_core.build_wildfire_lst_only(subset)
+                    DATA_CACHE["wf_country_scores"] = df_new
+                    DATA_CACHE["wf_current_continent_cached"] = continent
+                    DATA_CACHE["wf_ndvi_enriched_for"] = None
+                    print(f"[Wildfire] Background scan complete: {len(df_new)} countries")
+                    # Phase 2: NDVI enrichment
+                    wildfire_core.enrich_with_ndvi(subset, continent, DATA_CACHE)
+                    DATA_CACHE["wf_ndvi_enriched_for"] = continent
+                except Exception as e:
+                    print(f"[Wildfire] Background scan error: {e}")
+                finally:
+                    DATA_CACHE["wf_scan_running"] = False
 
-        t = threading.Thread(target=_enrich_and_mark, daemon=True)
-        t.start()
+            t = threading.Thread(target=_scan_and_cache, daemon=True)
+            t.start()
+
+        return []  # Return empty — frontend refetches in 90s
 
     if df.empty:
         return []
@@ -348,12 +348,10 @@ async def get_wildfire_countries(continent: str = "Asia", background_tasks: Back
     for _, row in df.iterrows():
         iso = row["iso3"]
         lat, lon = float(row["latitude"]), float(row["longitude"])
-        # Use geometry centroid if available (more accurate than stored lat/lon)
         country_geo = subset[subset["iso3"] == iso]
         if not country_geo.empty:
             pt = country_geo.iloc[0].geometry.representative_point()
             lat, lon = float(pt.y), float(pt.x)
-        # Prefer continent from the row (set by _make_obs), fall back to param
         row_continent = str(row.get("continent", continent)) or continent
         results.append({
             "name": row["name"],

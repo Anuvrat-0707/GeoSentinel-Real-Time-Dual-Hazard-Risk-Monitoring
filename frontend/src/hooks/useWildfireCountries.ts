@@ -5,7 +5,8 @@ export function useWildfireCountries(continent: string = 'Asia') {
   return useQuery({
     queryKey: ['wildfireCountries', continent],
     queryFn: () => fetchWildfireCountries(continent),
-    staleTime: 60 * 1000,        // 1 min — refetch to pick up NDVI enrichment
-    refetchInterval: 90 * 1000,  // auto-refetch every 90s
+    staleTime: 30 * 1000,        // 30s
+    refetchInterval: 20 * 1000,  // refetch every 20s — picks up background scan quickly
+    retry: 3,
   });
 }

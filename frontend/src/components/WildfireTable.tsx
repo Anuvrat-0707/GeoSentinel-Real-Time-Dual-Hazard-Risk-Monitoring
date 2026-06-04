@@ -20,16 +20,19 @@ export default function WildfireTable({ countries, onCountryClick, selectedIso3,
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   const filtered = useMemo(() => {
-    let list = continent !== 'All' ? countries.filter(c => c.continent === continent) : countries;
-    if (search.trim()) list = list.filter(c => c.name.toLowerCase().includes(search.toLowerCase()));
+    // Backend already filters by continent — just apply search and sort on top
+    // Do NOT filter by continent here — backend returns the correct set already
+    const list = search.trim()
+      ? countries.filter(c => c.name.toLowerCase().includes(search.toLowerCase()))
+      : [...countries];
     const dir = sortDir === 'asc' ? 1 : -1;
-    return [...list].sort((a, b) => {
+    return list.sort((a, b) => {
       const av = a[sortKey] ?? 0;
       const bv = b[sortKey] ?? 0;
       if (typeof av === 'string' && typeof bv === 'string') return av.localeCompare(bv) * dir;
       return ((av as number) - (bv as number)) * dir;
     });
-  }, [countries, continent, search, sortKey, sortDir]);
+  }, [countries, search, sortKey, sortDir]);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');

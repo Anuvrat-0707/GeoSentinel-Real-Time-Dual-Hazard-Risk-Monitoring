@@ -78,7 +78,8 @@ def fetch_lst_and_ndvi_estimate(lat: float, lon: float) -> dict[str, Any]:
     soil_m = [float(v) for v in h.get("soil_moisture_0_to_1cm", []) if v is not None]
     et0_h  = [float(v) for v in h.get("et0_fao_evapotranspiration", []) if v is not None]
 
-    lst_vals = soil_t[-24:] if soil_t else temps[-24:]
+    # For arid/desert regions soil_temperature_0cm is often null — always prefer air temp if soil is missing
+    lst_vals = soil_t[-24:] if len(soil_t) >= 6 else temps[-24:]
     if not lst_vals:
         _ttl_set(_WF_LST_CACHE, key, fallback, WF_LST_TTL)
         return fallback
@@ -91,17 +92,18 @@ def fetch_lst_and_ndvi_estimate(lat: float, lon: float) -> dict[str, Any]:
     # Dry soil + high ET0 = low NDVI (fire risk); wet soil + low ET0 = high NDVI
     ndvi_est = None
     if soil_m and et0_h:
-        sm_mean  = float(np.mean(soil_m[-24:]))   # 0–0.5 m³/m³ typical range
-        et0_mean = float(np.mean(et0_h[-24:]))     # mm/h
-        # Normalize soil moisture to 0-1 (0.05=very dry, 0.35=wet)
-        sm_norm = float(np.clip((sm_mean - 0.05) / 0.30, 0, 1))
-        # High ET0 with low soil moisture = stressed vegetation = low NDVI
-        stress = float(np.clip(et0_mean / 0.5, 0, 1)) * (1 - sm_norm)
-        # Map to NDVI range 0.1 (very dry/stressed) to 0.75 (lush)
-        ndvi_est = float(np.clip(0.75 - stress * 0.65, 0.10, 0.75))
+        sm_mean  = float(np.mean(soil_m[-24:]))
+        et0_mean = float(np.mean(et0_h[-24:]))
+        sm_norm  = float(np.clip((sm_mean - 0.02) / 0.33, 0, 1))   # 0.02=very dry desert, 0.35=wet
+        stress   = float(np.clip(et0_mean / 0.5, 0, 1)) * (1 - sm_norm)
+        ndvi_est = float(np.clip(0.75 - stress * 0.65, 0.05, 0.75))
     elif soil_m:
-        sm_mean = float(np.mean(soil_m[-24:]))
-        ndvi_est = float(np.clip(0.15 + sm_mean * 1.5, 0.10, 0.75))
+        sm_mean  = float(np.mean(soil_m[-24:]))
+        ndvi_est = float(np.clip(0.10 + sm_mean * 1.5, 0.05, 0.75))
+    elif temps:
+        # Last resort: hot + no moisture data = assume dry vegetation
+        t_mean = float(np.mean(temps[-24:]))
+        ndvi_est = float(np.clip(0.55 - (t_mean - 15) * 0.008, 0.10, 0.65))
 
     result = {
         "lst_mean": lst_mean,
