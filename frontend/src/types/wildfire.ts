@@ -25,7 +25,7 @@ export interface WildfireRegionRisk {
   riskScore: number;
   riskBand: RiskBand;
   ndvi: number | null;
-  ndviSource: string | null;
+  ndviSource?: string | null;
   lstMean: number;
   lstMax: number;
   lstSource: string;
